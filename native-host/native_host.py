@@ -98,6 +98,11 @@ def do_start(origin, env):
     pw = ensure_secret(env)
     env = dict(env, OPENCODE_SERVER_PASSWORD=pw)
     binary = env.get("OPENCODE_BIN") or shutil.which("opencode") or "/opt/arka/opencode"
+    if Path(binary).suffix.lower() in (".cmd", ".bat"):
+        # Shim npm: utamakan opencode.exe asli di node_modules sebelahnya.
+        sibling = Path(binary).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
+        if sibling.is_file():
+            binary = str(sibling)
     if not Path(binary).exists():
         return {"ok": False, "running": False, "error": f"binary opencode tidak ditemukan: {binary}"}
     STATE.mkdir(parents=True, exist_ok=True)
@@ -123,10 +128,20 @@ def do_start(origin, env):
 
 
 def port_pids():
-    """PID proses yang mendengarkan di port server, dicari lewat /proc (untuk server manual).
-
-    /proc/net/tcp baris LISTEN (st=0A) di port ini -> inode socket -> cocokkan fd tiap proses.
-    """
+    """PID proses yang mendengarkan di port server (untuk server manual)."""
+    if os.name == "nt":
+        # Windows: tidak ada /proc — parse `netstat -ano` baris LISTENING di port ini.
+        pids = set()
+        try:
+            out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=5).stdout
+            for line in out.splitlines():
+                f = line.split()
+                if len(f) >= 5 and f[3] == "LISTENING" and f[1].rsplit(":", 1)[-1] == PORT:
+                    pids.add(int(f[4]))
+        except Exception:
+            pass
+        return pids
+    # POSIX: /proc/net/tcp baris LISTEN (st=0A) di port ini -> inode socket -> cocokkan fd tiap proses.
     inodes = set()
     hexport = format(int(PORT), "04X")
     for fn in ("/proc/net/tcp", "/proc/net/tcp6"):
@@ -165,6 +180,8 @@ def do_stop():
     stopped = False
     if pid:
         try:
+            if os.name == "nt":
+                raise AttributeError("killpg tidak ada di Windows")
             os.killpg(pid, signal.SIGTERM)
             stopped = True
         except Exception:

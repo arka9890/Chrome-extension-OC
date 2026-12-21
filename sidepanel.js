@@ -63,7 +63,7 @@ async function serverAction(action) {
     if (r.ok) { await connect(); }
     else setStatus("Gagal " + (action === "start" ? "menyalakan" : "mematikan") + " server: " + (r.error || "?"), "err");
   } catch (e) {
-    setStatus("Helper lokal belum terpasang — jalankan sekali: python3 native-host/install.py", "err");
+    setStatus("Helper lokal gagal dihubungi — jalankan sekali: python native-host/install.py (Windows) / python3 native-host/install.py (Linux/macOS), lalu restart Chrome. Detail: " + e.message, "err");
   }
 }
 function addMsg(role, text) {

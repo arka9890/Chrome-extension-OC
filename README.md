@@ -16,6 +16,10 @@ lewat server lokal.
    python3 native-host/install.py
    ```
 
+   Di Windows jalankan dari folder yang sama dengan yang di-Load unpacked:
+   `python native-host/install.py`, lalu restart Chrome sekali (installer
+   mendaftarkan host native messaging via registry HKCU).
+
    Catat Extension ID yang dicetak installer; harus sama dengan ID di kartu
    ekstensi pada `chrome://extensions`. Kalau foldernya dipindah, jalankan
    ulang dengan ID yang benar: `python3 native-host/install.py <id>`.
