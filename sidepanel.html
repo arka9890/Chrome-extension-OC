@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OpenCode</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="sparkle">✦</span> OpenCode</div>
+    <div class="head-btns">
+      <button id="newChat" title="Chat baru">+ Baru</button>
+      <button id="toggleSettings" title="Pengaturan">⚙</button>
+    </div>
+  </header>
+
+  <div class="statusbar">
+    <div id="status" class="status">Menghubungi server OpenCode…</div>
+    <button id="startBtn" class="srv-btn" title="Jalankan server OpenCode (tanpa terminal)">▶ Mulai server</button>
+    <button id="stopBtn" class="srv-btn" title="Hentikan server OpenCode" hidden>■ Berhenti</button>
+  </div>
+
+  <section id="settings" hidden>
+    <label>URL server OpenCode
+      <input id="serverUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:4096" />
+    </label>
+    <label>Password server (OPENCODE_SERVER_PASSWORD, boleh kosong)
+      <input id="serverPassword" type="password" autocomplete="off" placeholder="hanya jika server kamu memintanya" />
+    </label>
+    <label>Model
+      <select id="modelSelect"><option value="">Model default server</option></select>
+    </label>
+    <label>atau ketik manual (provider/model)
+      <input id="modelManual" type="text" spellcheck="false" placeholder="opencode/nama-model" />
+    </label>
+    <button id="saveSettings">Simpan &amp; hubungkan ulang</button>
+    <p class="hint">Jalankan di terminal: <code>opencode serve --port 4096</code></p>
+  </section>
+
+  <main id="messages">
+    <div id="empty" class="empty">
+      <div class="big-sparkle">✦</div>
+      <h1>Halo! Saya OpenCode</h1>
+      <p>Model yang terhubung ke server OpenCode lokal kamu.<br />Tanya apa saja di bawah ini.</p>
+    </div>
+  </main>
+
+  <footer>
+    <div id="contextChip" hidden>
+      <span id="contextLabel">Halaman ini terlampir</span>
+      <button id="clearContext" type="button">×</button>
+    </div>
+    <form id="composer">
+      <button id="attachBtn" type="button" title="Lampirkan halaman aktif">+</button>
+      <textarea id="input" rows="1" placeholder="Tanya OpenCode…"></textarea>
+      <button id="sendBtn" type="submit" title="Kirim">↑</button>
+    </form>
+    <p class="disclaimer">OpenCode bisa saja keliru. Periksa jawaban penting.</p>
+  </footer>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

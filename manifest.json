@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "OpenCode — Assistant Samping",
+  "version": "1.0.0",
+  "description": "Chat dengan model OpenCode kamu dari panel samping Chrome, ala Gemini di website Google.",
+  "permissions": ["sidePanel", "storage", "activeTab", "scripting", "nativeMessaging"],
+  "host_permissions": [
+    "http://127.0.0.1:4096/*",
+    "http://localhost:4096/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "action": { "default_title": "Buka OpenCode" }
+}
