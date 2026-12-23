@@ -10,6 +10,7 @@ const els = {
 
 let cfg = { server: "http://127.0.0.1:4096", sessionId: null, model: "", password: "" };
 let pendingContext = null, pendingImage = null, busy = false;
+let lastElements = [];
 
 async function loadCfg() {
   const s = await chrome.storage.local.get(["server", "sessionId", "model", "password"]);
@@ -168,11 +169,125 @@ async function connect() {
   }
 }
 
-async function send(text) {
+// Kendali tab dengan konfirmasi: model hanya boleh mengusulkan aksi dari
+// allowlist ini lewat blok ```tab-action JSON; panel meminta izin user untuk
+// SETIAP aksi sebelum menjalankannya. Tidak ada JS bebas dari model yang
+// pernah dieksekusi di halaman.
+const TAB_ACTION_INSTRUCTIONS = "Instruksi panel Chrome: kamu bisa mengendalikan tab browser aktif HANYA dengan membalas satu blok ```tab-action berisi JSON: {\"action\":\"click\",\"selector\":\"...\"} atau {\"action\":\"fill\",\"selector\":\"...\",\"value\":\"...\"} atau {\"action\":\"scroll\",\"selector\":\"...\"} atau {\"action\":\"navigate\",\"url\":\"https://...\"}. Pakai selector PERSIS dari daftar elemen interaktif pada konteks. Boleh ada teks penjelasan sebelum blok. Maksimal satu aksi per balasan; panel akan meminta izin user sebelum menjalankan aksi apa pun. Bila tidak perlu aksi, jawab biasa tanpa blok tab-action.";
+
+function parseTabAction(text) {
+  const matches = [...String(text).matchAll(/```tab-action\s*([\s\S]*?)```/g)];
+  if (!matches.length) return null;
+  try {
+    const a = JSON.parse(matches[matches.length - 1][1].trim());
+    if (!a || typeof a !== "object" || !["click", "fill", "scroll", "navigate"].includes(a.action)) return null;
+    if (a.action === "navigate") {
+      const u = new URL(a.url);
+      if (!["http:", "https:"].includes(u.protocol)) return null;
+      a.url = u.href;
+    } else {
+      if (typeof a.selector !== "string" || !a.selector || a.selector.length > 300) return null;
+      if (a.action === "fill" && typeof a.value !== "string") return null;
+    }
+    return a;
+  } catch { return null; }
+}
+
+function describeTabAction(a) {
+  const sel = a.selector ? (a.selector.length > 120 ? a.selector.slice(0, 120) + "…" : a.selector) : "";
+  if (a.action === "click") return `Klik elemen ${sel}`;
+  if (a.action === "scroll") return `Scroll ke elemen ${sel}`;
+  if (a.action === "navigate") return `Buka halaman ${a.url}`;
+  const meta = lastElements.find((e) => e.selector === a.selector);
+  const shown = meta?.type === "password" ? "••••••" : (a.value.length > 60 ? a.value.slice(0, 60) + "…" : a.value);
+  return `Isi ${sel} dengan "${shown}"`;
+}
+
+async function executeTabAction(a) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) throw new Error("Tab aktif tidak ditemukan");
+  if (a.action === "navigate") {
+    await chrome.tabs.update(tab.id, { url: a.url });
+    return;
+  }
+  const [res] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    args: [a],
+    func: (act) => {
+      const el = document.querySelector(act.selector);
+      if (!el) return { ok: false, error: "Elemen tidak ditemukan: " + act.selector };
+      el.scrollIntoView({ block: "center" });
+      if (act.action === "click") { el.click(); return { ok: true }; }
+      if (act.action === "fill") {
+        if (!("value" in el)) return { ok: false, error: "Elemen tidak bisa diisi: " + act.selector };
+        el.focus();
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
+        if (setter) setter.call(el, act.value); else el.value = act.value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      return { ok: true };
+    },
+  });
+  if (!res?.result?.ok) throw new Error(res?.result?.error || "Aksi gagal dijalankan");
+}
+
+function offerTabAction(action) {
+  (async () => {
+    let tabInfo = "";
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab) tabInfo = `\nTab: ${tab.title || ""} — ${tab.url || ""}`;
+    } catch { /* info tab hanya pelengkap kartu konfirmasi */ }
+    const desc = describeTabAction(action);
+    const card = document.createElement("div");
+    card.className = "msg assistant tab-action-card";
+    const label = document.createElement("div");
+    label.textContent = `🎮 Model mau menjalankan aksi di tab aktif (menunggu izinmu):\n${desc}${tabInfo}`;
+    const btns = document.createElement("div");
+    btns.className = "tab-action-btns";
+    const runBtn = document.createElement("button");
+    runBtn.className = "tab-action-run"; runBtn.textContent = "Jalankan";
+    const rejectBtn = document.createElement("button");
+    rejectBtn.className = "tab-action-reject"; rejectBtn.textContent = "Tolak";
+    btns.append(runBtn, rejectBtn);
+    card.append(label, btns);
+    els.messages.appendChild(card);
+    els.messages.scrollTop = els.messages.scrollHeight;
+    const settle = (text) => {
+      runBtn.disabled = true; rejectBtn.disabled = true;
+      label.textContent = text;
+      btns.remove();
+    };
+    rejectBtn.onclick = () => settle(`Aksi ditolak: ${desc}`);
+    runBtn.onclick = async () => {
+      settle(`Menjalankan: ${desc} …`);
+      try {
+        await executeTabAction(action);
+      } catch (e) {
+        label.textContent = `Aksi gagal: ${desc}\n${e.message}`;
+        return;
+      }
+      label.textContent = `Aksi dijalankan: ${desc}`;
+      // Prompt lanjutan otomatis dengan konteks+screenshot terbaru; aksi
+      // berikutnya dari model tetap harus dikonfirmasi user lagi.
+      try {
+        const ctx = await captureTabContext();
+        pendingContext = ctx.contextText; pendingImage = ctx.image;
+        els.chipLabel.textContent = ctx.label; els.chip.hidden = false;
+      } catch { /* tanpa konteks baru, model tetap dapat teks hasil aksi */ }
+      send(`Aksi panel sebelumnya berhasil: ${desc}. Konteks halaman terbaru terlampir di pesan ini. Bila tujuan sudah tercapai, jawab selesai tanpa blok tab-action; bila masih perlu aksi, usulkan SATU aksi berikutnya dengan blok tab-action.`, { quiet: true });
+    };
+  })().catch((e) => addMsg("assistant error", "Tidak bisa menawarkan aksi tab: " + e.message));
+}
+
+async function send(text, opts = {}) {
   if (busy || !text.trim()) return;
   busy = true; els.send.disabled = true;
-  addMsg("user", text);
-  const full = pendingContext ? pendingContext + "\n\n---\n\n" + text : text;
+  if (!opts.quiet) addMsg("user", text);
+  const hadContext = !!(pendingContext || pendingImage);
+  const full = (pendingContext ? pendingContext + "\n\n---\n\n" + text : text) +
+    (hadContext ? "\n\n---\n\n" + TAB_ACTION_INSTRUCTIONS : "");
   const image = pendingImage;
   pendingContext = null; pendingImage = null; els.chip.hidden = true;
   const typing = addMsg("assistant typing", "OpenCode sedang berpikir…");
@@ -210,12 +325,16 @@ async function send(text) {
       const errMsg = typeof errRaw === "string" ? errRaw : errRaw?.message;
       typing.textContent = texts.join("\n") ||
         (errMsg ? "Gagal di server: " + errMsg + "\n\nPilih model yang valid lewat ⚙ bila model tidak tersedia." : "Balasan kosong dari server.");
+      const tabAction = parseTabAction(typing.textContent);
+      if (tabAction) offerTabAction(tabAction);
     } catch (e2) {
       // Cadangan server lama (v1): POST message langsung membalas.
       const body = { parts: [{ type: "text", text: full }] };
       if (providerID && rest.length) body.model = { providerID, modelID };
       const data = await req([`session/${id}/message`], "POST", body);
       typing.textContent = extractText(data);
+      const tabAction = parseTabAction(typing.textContent);
+      if (tabAction) offerTabAction(tabAction);
     }
   } catch (e) {
     typing.className = "msg assistant error";
@@ -253,31 +372,76 @@ $("saveSettings").addEventListener("click", async () => {
   });
   await connect();
 });
-$("attachBtn").addEventListener("click", async () => {
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) throw new Error("Tab aktif tidak ditemukan");
-    const [res] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => ({
+async function captureTabContext() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) throw new Error("Tab aktif tidak ditemukan");
+  const [res] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: () => {
+      const selOf = (el) => {
+        if (el.id) return "#" + CSS.escape(el.id);
+        const parts = [];
+        let node = el;
+        while (node && node.nodeType === 1 && node !== document.body) {
+          if (node.id) { parts.unshift("#" + CSS.escape(node.id)); break; }
+          let s = node.tagName.toLowerCase();
+          const parent = node.parentElement;
+          if (parent) {
+            const sibs = [...parent.children].filter((c) => c.tagName === node.tagName);
+            if (sibs.length > 1) s += `:nth-of-type(${sibs.indexOf(node) + 1})`;
+          }
+          parts.unshift(s);
+          node = parent;
+        }
+        return parts.join(" > ");
+      };
+      const visible = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && !el.disabled;
+      };
+      const elements = [...document.querySelectorAll('a[href],button,input,select,textarea,[role="button"]')]
+        .filter(visible)
+        .slice(0, 80)
+        .map((el) => ({
+          selector: selOf(el),
+          tag: el.tagName.toLowerCase(),
+          type: el.getAttribute("type") || "",
+          label: (el.getAttribute("aria-label") || el.innerText || el.placeholder || el.value || el.title || "")
+            .replace(/\s+/g, " ").trim().slice(0, 60),
+        }));
+      return {
         title: document.title, url: location.href,
         selection: (window.getSelection()?.toString() || "").slice(0, 4000),
         text: (document.body?.innerText || "").slice(0, 6000),
-      }),
-    });
-    const v = res.result;
-    // Screenshot viewport tab aktif supaya model bisa "melihat" tampilannya,
-    // bukan hanya teksnya. Gagal (chrome://, PDF, dll) -> konteks teks saja.
-    pendingImage = null;
-    try {
-      pendingImage = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 70 });
-    } catch { pendingImage = null; }
-    pendingContext = `Konteks halaman web:\nJudul: ${v.title}\nURL: ${v.url}\n\n${v.selection ? "Teks terpilih:\n" + v.selection + "\n\n" : ""}Isi halaman:\n${v.text}`;
-    els.chipLabel.textContent = (v.title || v.url).slice(0, 50) + (pendingImage ? " · 📷 screenshot" : "");
+        elements,
+      };
+    },
+  });
+  const v = res.result;
+  lastElements = v.elements || [];
+  // Screenshot viewport tab aktif supaya model bisa "melihat" tampilannya,
+  // bukan hanya teksnya. Gagal (chrome://, PDF, dll) -> konteks teks saja.
+  let image = null;
+  try {
+    image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 70 });
+  } catch { image = null; }
+  const elLines = lastElements.length
+    ? lastElements.map((e) => `- ${e.selector} | ${e.tag}${e.type ? " tipe=" + e.type : ""} | "${e.label}"`).join("\n")
+    : "(tidak ada elemen interaktif terdeteksi)";
+  const contextText = `Konteks halaman web:\nJudul: ${v.title}\nURL: ${v.url}\n\n${v.selection ? "Teks terpilih:\n" + v.selection + "\n\n" : ""}Isi halaman:\n${v.text}\n\nElemen interaktif di halaman (selector untuk aksi tab-action):\n${elLines}`;
+  const label = (v.title || v.url).slice(0, 50) + (image ? " · 📷 screenshot" : "");
+  return { contextText, image, label };
+}
+
+$("attachBtn").addEventListener("click", async () => {
+  try {
+    const ctx = await captureTabContext();
+    pendingContext = ctx.contextText; pendingImage = ctx.image;
+    els.chipLabel.textContent = ctx.label;
     els.chip.hidden = false; els.input.focus();
   } catch (e) { addMsg("assistant error", "Tidak bisa membaca halaman: " + e.message); }
 });
-$("clearContext").addEventListener("click", () => { pendingContext = null; pendingImage = null; els.chip.hidden = true; });
+$("clearContext").addEventListener("click", () => { pendingContext = null; pendingImage = null; lastElements = []; els.chip.hidden = true; });
 els.startBtn.addEventListener("click", () => serverAction("start"));
 els.stopBtn.addEventListener("click", () => serverAction("stop"));
 

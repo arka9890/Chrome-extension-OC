@@ -54,6 +54,12 @@ header {
 .msg.assistant::before { content: "✦ "; color: #4285f4; }
 .msg.error { color: #b3261e; }
 .typing { color: #80868b; font-style: italic; }
+.tab-action-card { border: 1px solid #f9ab78; background: #fef7e0; border-radius: 12px; padding: 10px 12px; }
+.tab-action-card .tab-action-btns { margin-top: 8px; display: flex; gap: 8px; }
+.tab-action-card button { border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; font-size: 13px; font-weight: 500; }
+.tab-action-run { background: #137333; color: #fff; }
+.tab-action-reject { background: #fff; border: 1px solid #dadce0 !important; color: #b3261e; }
+.tab-action-card button:disabled { opacity: .5; cursor: default; }
 footer { padding: 10px 14px 8px; }
 #contextChip[hidden] { display: none; }
 #contextChip {

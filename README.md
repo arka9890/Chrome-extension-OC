@@ -37,6 +37,12 @@ lewat server lokal.
 - Tombol **＋** di kolom chat melampirkan isi halaman/tab aktif (+ teks yang kamu
   seleksi) sebagai konteks pertanyaan, beserta screenshot viewport tab aktif —
   model harus mendukung input gambar agar bisa "melihat" tampilannya.
+- **Kendali tab dengan konfirmasi**: dengan konteks terlampir, model boleh
+  mengusulkan satu aksi (`click`/`fill`/`scroll`/`navigate` pada selector dari
+  daftar elemen interaktif) lewat blok `````tab-action`````; panel menampilkan
+  kartu izin dan hanya menjalankannya di tab aktif bila kamu klik **Jalankan**.
+  Setelah aksi berjalan, panel mengirim konteks terbaru ke model untuk
+  kelanjutannya — aksi berikutnya tetap perlu izinmu lagi.
 - **＋ Baru** mulai sesi chat baru; sesi tersimpan & berlanjut saat panel dibuka lagi.
 - URL server bisa diganti di ⚙ (default `http://127.0.0.1:4096`), mendukung API v1
   (`/session`) maupun v2 (`/api/session`, didahulukan).
