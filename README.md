@@ -34,9 +34,11 @@ lewat server lokal.
 - Panel samping ala Gemini: klik ikon langsung membuka/minutup panel.
 - Model dari OpenCode kamu sendiri (bukan Google). Pilih model lewat roda gigi ⚙
   (daftar diambil dari `GET /config/providers`), atau ketik manual `provider/model`.
-- Tombol **＋** di kolom chat melampirkan isi halaman/tab aktif (+ teks yang kamu
-  seleksi) sebagai konteks pertanyaan, beserta screenshot viewport tab aktif —
-  model harus mendukung input gambar agar bisa "melihat" tampilannya.
+- Setiap pesan otomatis melampirkan isi halaman/tab aktif terbaru (+ teks yang
+  kamu seleksi) sebagai konteks pertanyaan, beserta screenshot viewport tab
+  aktif — tombol **＋** untuk melampirkan manual/memaksa konteks terbaru.
+  Model harus mendukung input gambar agar bisa "melihat" tampilannya. Konteks
+  hanya dikirim ke server OpenCode lokalmu di `127.0.0.1`.
 - **Kendali tab dengan konfirmasi**: dengan konteks terlampir, model boleh
   mengusulkan satu aksi (`click`/`fill`/`scroll`/`navigate` pada selector dari
   daftar elemen interaktif) lewat blok `````tab-action`````; panel menampilkan

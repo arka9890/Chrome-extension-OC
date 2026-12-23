@@ -285,6 +285,15 @@ async function send(text, opts = {}) {
   if (busy || !text.trim()) return;
   busy = true; els.send.disabled = true;
   if (!opts.quiet) addMsg("user", text);
+  // Otomatis lampirkan konteks tab aktif terbaru bila user belum klik ＋
+  // manual — model tidak bisa tahu isi tab dari teks chat saja. Gagal baca
+  // tab (chrome://, PDF, dll) -> kirim teks saja seperti sebelumnya.
+  if (!pendingContext && !pendingImage) {
+    try {
+      const ctx = await captureTabContext();
+      pendingContext = ctx.contextText; pendingImage = ctx.image;
+    } catch { /* abaikan: tanpa konteks tambahan */ }
+  }
   const hadContext = !!(pendingContext || pendingImage);
   const full = (pendingContext ? pendingContext + "\n\n---\n\n" + text : text) +
     (hadContext ? "\n\n---\n\n" + TAB_ACTION_INSTRUCTIONS : "");
