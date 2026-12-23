@@ -226,6 +226,15 @@ def send(obj):
 
 
 def main():
+    if os.name == "nt":
+        # Protokol native messaging adalah biner (docs Chrome: O_BINARY di Windows).
+        import msvcrt
+
+        for stream in (sys.stdin, sys.stdout):
+            try:
+                msvcrt.setmode(stream.fileno(), os.O_BINARY)
+            except Exception:
+                pass
     while True:
         header = read_exact(4)
         if header is None:

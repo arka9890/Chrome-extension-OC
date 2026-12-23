@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -30,6 +31,54 @@ def extension_id_from_path(path: str) -> str:
         out.append(chr(ord("a") + (b >> 4)))
         out.append(chr(ord("a") + (b & 15)))
     return "".join(out)
+
+
+def build_windows_launcher(host_dir: Path, host_path: Path) -> Path:
+    """Buat .exe launcher kecil untuk host.
+
+    Manifest native messaging Chrome tidak punya field `args` — Chrome
+    mengabaikannya dan meluncurkan binary `path` dengan argumennya sendiri
+    (origin, --parent-window=...). python.exe yang diluncurkan seperti itu
+    mencoba membuka origin sebagai file script dan langsung keluar.
+    Launcher ini mengabaikan argumen Chrome, menjalankan python.exe dengan
+    native_host.py, dan mewariskan stdin/stdout apa adanya.
+    """
+    windir = Path(os.environ.get("WINDIR", r"C:\Windows"))
+    csc = next(
+        (c for c in (
+            windir / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe",
+            windir / "Microsoft.NET" / "Framework" / "v4.0.30319" / "csc.exe",
+        ) if c.is_file()),
+        None,
+    )
+    if csc is None:
+        raise SystemExit(
+            "csc.exe (.NET Framework) tidak ditemukan — tidak bisa membuat launcher native host. "
+            "Pasang .NET Framework 4.x atau jalankan host manual dari terminal."
+        )
+    exe_path = host_dir / "native_host_launcher.exe"
+    cs_path = host_dir / "Launcher.cs"
+    cs_path.write_text(
+        "using System;\n"
+        "using System.Diagnostics;\n"
+        "class Launcher {\n"
+        "  static int Main(string[] args) {\n"
+        f'    var psi = new ProcessStartInfo(@"{sys.executable}");\n'
+        f'    psi.Arguments = "\\"" + @"{host_path}" + "\\"";\n'
+        "    psi.UseShellExecute = false;\n"
+        "    var p = Process.Start(psi);\n"
+        "    p.WaitForExit();\n"
+        "    return p.ExitCode;\n"
+        "  }\n"
+        "}\n"
+    )
+    result = subprocess.run(
+        [str(csc), "/nologo", "/out:" + str(exe_path), str(cs_path)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0 or not exe_path.is_file():
+        raise SystemExit(f"Gagal mengompilasi launcher native host:\n{result.stderr or result.stdout}")
+    return exe_path
 
 
 def resolve_opencode_binary():
@@ -68,12 +117,11 @@ def main():
     written = []
     if os.name == "nt":
         # Chrome di Windows tidak membaca ~/.config/... — lokasi manifest ditentukan
-        # registry HKCU\...\NativeMessagingHosts\<name> (value Default = path .json),
-        # dan .py tidak bisa dieksekusi langsung: jalankan python.exe dengan args.
+        # registry HKCU\...\NativeMessagingHosts\<name> (value Default = path .json).
+        # Path harus menunjuk binary .exe asli (manifest tidak mengenal `args`).
         import winreg
 
-        manifest["path"] = sys.executable
-        manifest["args"] = [str(host_path)]
+        manifest["path"] = str(build_windows_launcher(host_dir, host_path))
         manifest_path = host_dir / f"{NAME}.json"
         manifest_path.write_text(json.dumps(manifest, indent=2))
         written.append(str(manifest_path))
