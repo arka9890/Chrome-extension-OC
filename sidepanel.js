@@ -127,10 +127,13 @@ async function refreshModels() {
     const cur = cfg.model || els.modelSelect.value;
     els.modelSelect.innerHTML = '<option value="">Model default server</option>';
     for (const p of list) {
-      const pid = p.id || p.providerID; if (!pid) continue;
+      // Item datar /api/model: {providerID, id/modelID} = satu model, jangan
+      // tertukar — providerID itu providernya, id/modelID itu modelnya.
+      const flat = !p.models && p.providerID && (p.modelID || p.id);
+      const pid = flat ? p.providerID : (p.id || p.providerID); if (!pid) continue;
       const models = Array.isArray(p.models) ? p.models.map((m) => m.id || m.modelID).filter(Boolean)
         : p.models ? Object.keys(p.models)
-        : (p.providerID && p.id ? [p.id] : []); // /api/model: item datar {providerID, id}
+        : (flat ? [p.modelID || p.id] : []);
       for (const mid of models) {
         const o = document.createElement("option");
         o.value = `${pid}/${mid}`; o.textContent = `${pid} · ${mid}`;
@@ -188,9 +191,21 @@ async function send(text) {
       await req([`api/experimental/session/${id}/wait`], "POST", {});
       const msgs = await req([`api/session/${id}/message`], "GET");
       const arr = msgs.data || msgs || [];
-      const a = arr.find((m) => m.type === "assistant");
-      const t = a?.content?.filter((c) => c.type === "text" && c.text).map((c) => c.text).join("\n");
-      typing.textContent = t || "Balasan kosong dari server.";
+      // v2 mengembalikan pesan terbaru-dulu: ambil giliran terakhir (sebelum
+      // pesan user terakhir), lalu gabungkan teksnya urut kronologis. Kegagalan
+      // server tampil sebagai pesan berfield error — jangan ditelan diam-diam.
+      const userIdx = arr.findIndex((m) => m.type === "user");
+      const turn = (userIdx >= 0 ? arr.slice(0, userIdx) : arr).slice().reverse();
+      const texts = [];
+      for (const m of turn) {
+        if (m.type !== "assistant") continue;
+        for (const c of [...(m.content || []), ...(m.parts || [])])
+          if (c.type === "text" && c.text) texts.push(c.text);
+      }
+      const errRaw = (turn.find((m) => m.error) || arr.find((m) => m.error))?.error;
+      const errMsg = typeof errRaw === "string" ? errRaw : errRaw?.message;
+      typing.textContent = texts.join("\n") ||
+        (errMsg ? "Gagal di server: " + errMsg + "\n\nPilih model yang valid lewat ⚙ bila model tidak tersedia." : "Balasan kosong dari server.");
     } catch (e2) {
       // Cadangan server lama (v1): POST message langsung membalas.
       const body = { parts: [{ type: "text", text: full }] };
