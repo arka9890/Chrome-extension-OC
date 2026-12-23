@@ -35,7 +35,8 @@ lewat server lokal.
 - Model dari OpenCode kamu sendiri (bukan Google). Pilih model lewat roda gigi ⚙
   (daftar diambil dari `GET /config/providers`), atau ketik manual `provider/model`.
 - Tombol **＋** di kolom chat melampirkan isi halaman/tab aktif (+ teks yang kamu
-  seleksi) sebagai konteks pertanyaan.
+  seleksi) sebagai konteks pertanyaan, beserta screenshot viewport tab aktif —
+  model harus mendukung input gambar agar bisa "melihat" tampilannya.
 - **＋ Baru** mulai sesi chat baru; sesi tersimpan & berlanjut saat panel dibuka lagi.
 - URL server bisa diganti di ⚙ (default `http://127.0.0.1:4096`), mendukung API v1
   (`/session`) maupun v2 (`/api/session`, didahulukan).

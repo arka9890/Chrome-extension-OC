@@ -6,7 +6,8 @@
   "permissions": ["sidePanel", "storage", "activeTab", "scripting", "nativeMessaging"],
   "host_permissions": [
     "http://127.0.0.1:4096/*",
-    "http://localhost:4096/*"
+    "http://localhost:4096/*",
+    "<all_urls>"
   ],
   "background": { "service_worker": "background.js" },
   "side_panel": { "default_path": "sidepanel.html" },

@@ -9,7 +9,7 @@ const els = {
 };
 
 let cfg = { server: "http://127.0.0.1:4096", sessionId: null, model: "", password: "" };
-let pendingContext = null, busy = false;
+let pendingContext = null, pendingImage = null, busy = false;
 
 async function loadCfg() {
   const s = await chrome.storage.local.get(["server", "sessionId", "model", "password"]);
@@ -173,7 +173,8 @@ async function send(text) {
   busy = true; els.send.disabled = true;
   addMsg("user", text);
   const full = pendingContext ? pendingContext + "\n\n---\n\n" + text : text;
-  pendingContext = null; els.chip.hidden = true;
+  const image = pendingImage;
+  pendingContext = null; pendingImage = null; els.chip.hidden = true;
   const typing = addMsg("assistant typing", "OpenCode sedang berpikir…");
   try {
     await connect().catch(() => {});
@@ -187,7 +188,10 @@ async function send(text) {
         await req([`api/session/${id}/model`], "POST", { model: { providerID, id: modelID } })
           .catch(() => req([`api/session/${id}/model`], "POST", { model: { providerID, modelID } }).catch(() => {}));
       }
-      await req([`api/session/${id}/prompt`], "POST", { text: full });
+      const promptBody = image
+        ? { text: full, files: [{ uri: image, name: "screenshot-tab.jpg", description: "Screenshot tab browser yang sedang aktif (tampilan visual halaman)." }] }
+        : { text: full };
+      await req([`api/session/${id}/prompt`], "POST", promptBody);
       await req([`api/experimental/session/${id}/wait`], "POST", {});
       const msgs = await req([`api/session/${id}/message`], "GET");
       const arr = msgs.data || msgs || [];
@@ -262,12 +266,18 @@ $("attachBtn").addEventListener("click", async () => {
       }),
     });
     const v = res.result;
+    // Screenshot viewport tab aktif supaya model bisa "melihat" tampilannya,
+    // bukan hanya teksnya. Gagal (chrome://, PDF, dll) -> konteks teks saja.
+    pendingImage = null;
+    try {
+      pendingImage = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 70 });
+    } catch { pendingImage = null; }
     pendingContext = `Konteks halaman web:\nJudul: ${v.title}\nURL: ${v.url}\n\n${v.selection ? "Teks terpilih:\n" + v.selection + "\n\n" : ""}Isi halaman:\n${v.text}`;
-    els.chipLabel.textContent = (v.title || v.url).slice(0, 50);
+    els.chipLabel.textContent = (v.title || v.url).slice(0, 50) + (pendingImage ? " · 📷 screenshot" : "");
     els.chip.hidden = false; els.input.focus();
   } catch (e) { addMsg("assistant error", "Tidak bisa membaca halaman: " + e.message); }
 });
-$("clearContext").addEventListener("click", () => { pendingContext = null; els.chip.hidden = true; });
+$("clearContext").addEventListener("click", () => { pendingContext = null; pendingImage = null; els.chip.hidden = true; });
 els.startBtn.addEventListener("click", () => serverAction("start"));
 els.stopBtn.addEventListener("click", () => serverAction("stop"));
 
