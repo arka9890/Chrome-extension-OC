@@ -33,6 +33,46 @@ def extension_id_from_path(path: str) -> str:
     return "".join(out)
 
 
+def loaded_extension_ids(ext_dir: Path) -> list:
+    """ID extension ini yang benar-benar sudah di-Load unpacked di Chrome/Chromium/
+    Brave/Edge (Windows), dicocokkan dari manifest.json pada path yang tercatat
+    di profil browser. ID unpacked berubah mengikuti folder asal, jadi installer
+    yang dijalankan dari copy lain tetap bisa mengizinkan extension yang dimuat."""
+    if os.name != "nt":
+        return []
+    try:
+        our_name = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8")).get("name")
+    except Exception:
+        return []
+    if not our_name:
+        return []
+    local = Path(os.environ.get("LOCALAPPDATA", str(HOME / "AppData" / "Local")))
+    roots = [
+        local / "Google" / "Chrome" / "User Data",
+        local / "Chromium" / "User Data",
+        local / "BraveSoftware" / "Brave-Browser" / "User Data",
+        local / "Microsoft" / "Edge" / "User Data",
+    ]
+    ids = []
+    for root in roots:
+        for pattern in ("*/Secure Preferences", "*/Preferences"):
+            for prefs in root.glob(pattern):
+                try:
+                    settings = json.loads(prefs.read_text(encoding="utf-8")).get("extensions", {}).get("settings", {})
+                except Exception:
+                    continue
+                for ext_id, info in settings.items():
+                    if ext_id in ids or info.get("from_webstore") or not info.get("path"):
+                        continue
+                    try:
+                        other = json.loads((Path(info["path"]) / "manifest.json").read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    if other.get("name") == our_name:
+                        ids.append(ext_id)
+    return ids
+
+
 def build_windows_launcher(host_dir: Path, host_path: Path) -> Path:
     """Buat .exe launcher kecil untuk host.
 
@@ -108,11 +148,12 @@ def main():
     if os.name != "nt":
         host_path.chmod(host_path.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
+    allowed_ids = [ext_id] + [i for i in loaded_extension_ids(EXT_DIR) if i != ext_id]
     manifest = {
         "name": NAME,
         "description": "OpenCode Chrome extension: start/stop local opencode serve",
         "type": "stdio",
-        "allowed_origins": [f"chrome-extension://{ext_id}/"],
+        "allowed_origins": [f"chrome-extension://{i}/" for i in allowed_ids],
     }
     written = []
     if os.name == "nt":
@@ -174,6 +215,8 @@ def main():
     (HOME / ".local" / "state" / "opencode-chrome-extension").mkdir(parents=True, exist_ok=True)
 
     print(f"Extension ID : {ext_id}")
+    if len(allowed_ids) > 1:
+        print(f"               (+ ID yang sedang dimuat Chrome: {', '.join(allowed_ids[1:])})")
     print(f"Host         : {host_path}")
     for w in written:
         print(f"Manifest     : {w}")
